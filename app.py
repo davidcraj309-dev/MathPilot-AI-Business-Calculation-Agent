@@ -1,57 +1,91 @@
+
 import os
 import streamlit as st
 from dotenv import load_dotenv
 from agent import build_agent
 
-load_dotenv()
-st.set_page_config(page_title='MathPilot AI', page_icon='🧮')
-st.title('MathPilot AI')
-st.caption('Intelligent Business Calculation Agent | OpenAI + LangGraph')
+# 1. Page Setup
+st.set_page_config(page_title="MathPilot AI", page_icon="🧮")
 
-api_key = os.getenv('OPENAI_API_KEY')
+st.title("MathPilot AI")
+st.caption("Intelligent Business Calculation Agent")
+
+# 2. Load API Key
+load_dotenv()
+
+api_key = os.getenv("OPENAI_API_KEY")
+
 if not api_key:
     try:
-        api_key = st.secrets.get('OPENAI_API_KEY')
-    except FileNotFoundError:
-        api_key = None
+        api_key = st.secrets["OPENAI_API_KEY"]
+    except (FileNotFoundError, KeyError):
+        st.error("OpenAI API key is missing")
+        st.stop()
+
 if not api_key:
-    st.error('Add OPENAI_API_KEY to your .env file or Streamlit Secrets.')
+    st.error("OpenAI API key is empty")
     st.stop()
 
-if 'messages' not in st.session_state:
+# 3. Create Agent
+agent = build_agent(api_key)
+
+# 4. Chat History
+if "messages" not in st.session_state:
     st.session_state.messages = []
 
-st.sidebar.header('Business Tools')
-st.sidebar.write('GST · Discount · Profit Margin · EMI · ROI · Invoice · Break-even · Calculator')
-if st.sidebar.button('New Chat'):
+# 5. Sidebar
+st.sidebar.title("Business Tools")
+
+st.sidebar.write("""
+- Calculator
+- GST
+- Discount
+- Profit Margin
+- EMI
+- ROI
+- Invoice
+- Break-even
+""")
+
+if st.sidebar.button("New Chat"):
     st.session_state.messages = []
     st.rerun()
 
+# 6. Display Chat History
 for message in st.session_state.messages:
-    with st.chat_message(message['role']):
-        st.write(message['content'])
-        if message.get('tools'):
-            st.caption('Tools used: ' + ', '.join(message['tools']))
+    with st.chat_message(message["role"]):
+        st.write(message["content"])
 
-question = st.chat_input('Example: Calculate 18% GST on ₹5,000')
+# 7. User Input
+question = st.chat_input("Ask a business calculation...")
+
 if question:
-    with st.chat_message('user'):
-        st.write(question)
-    with st.chat_message('assistant'):
+
+    st.chat_message("user").write(question)
+
+    st.session_state.messages.append({
+        "role": "user",
+        "content": question
+    })
+
+    # 8. Generate AI Response
+    with st.chat_message("assistant"):
         try:
-            with st.spinner('Calculating...'):
-                agent = build_agent(api_key)
-                messages = [{'role': m['role'], 'content': m['content']} for m in st.session_state.messages]
-                messages.append({'role': 'user', 'content': question})
-                result = agent.invoke({'messages': messages}, config={'recursion_limit': 20})
-                answer = result['messages'][-1].content
-                if isinstance(answer, list):
-                    answer = '\n'.join(p.get('text', '') for p in answer if isinstance(p, dict))
-                used = [m.name for m in result['messages'] if m.type == 'tool' and m.name]
+            with st.spinner("Calculating..."):
+
+                result = agent.invoke({
+                    "messages": st.session_state.messages
+                })
+
+                answer = result["messages"][-1].content
+
             st.write(answer)
-            if used:
-                st.caption('Tools used: ' + ', '.join(used))
-            st.session_state.messages.append({'role': 'user', 'content': question})
-            st.session_state.messages.append({'role': 'assistant', 'content': answer, 'tools': used})
+
+            st.session_state.messages.append({
+                "role": "assistant",
+                "content": answer
+            })
+
         except Exception:
-            st.error('Calculation failed. Check your API key, model access and internet connection, then try again.')
+            st.session_state.messages.pop()
+            st.error("Calculation failed. Check your API key or model access.")
